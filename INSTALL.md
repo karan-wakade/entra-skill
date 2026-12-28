@@ -27,6 +27,9 @@ Below, `Setup` means:
 1. **Folder.** The repo itself is the skill folder: it must be at `%USERPROFILE%\.claude\skills\entra-skill`
    with `SKILL.md` directly inside. If the user cloned it somewhere else, clone it again there
    (`git clone <same remote URL> "%USERPROFILE%\.claude\skills\entra-skill"`).
+   If that folder already exists without a `.git` folder (older zip copy), or an older `entra-graph-query`
+   skill is installed, tell the user and **ask** before moving it out of `.claude\skills` (move, don't
+   delete). With both installed, Claude may pick the old one.
 2. **Offline tests.** `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "<folder>\tests\Run-Tests.ps1"`
    Takes a minute or two. No network, no windows, and the user's own settings aren't touched. It must end with `0 failed`.
 3. **Check.** `Setup -Check`. If a module is missing or too old, it prints the `Install-Module` command.
