@@ -8,22 +8,29 @@ $root = Split-Path $PSScriptRoot -Parent
 $exe = (Get-Process -Id $PID).Path
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "entra-skill-test-$PID"
 $saved = @{}
-foreach ($n in 'PSModulePath', 'LOCALAPPDATA', 'USERPROFILE', 'HOME', 'ES_MOCK', 'ES_MOCK_403', 'ES_MOCK_KQLERR', 'ES_MOCK_HANG', 'ENTRA_SKILL_SIGNIN_TIMEOUT') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+foreach ($n in 'PSModulePath', 'LOCALAPPDATA', 'ENTRA_SKILL_TEST_MGDIR', 'ES_MOCK', 'ES_MOCK_403', 'ES_MOCK_KQLERR', 'ES_MOCK_HANG', 'ENTRA_SKILL_SIGNIN_TIMEOUT') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 $script:pass = 0; $script:fail = 0
+function Get-RealProfile {
+    # Fingerprint of the user's real Graph sign-in files and skill settings (names, sizes, times - no contents).
+    foreach ($d in (Join-Path ([Environment]::GetFolderPath('UserProfile')) '.mg'), $(if ($saved['LOCALAPPDATA']) { Join-Path $saved['LOCALAPPDATA'] 'entra-skill' })) {
+        if ($d -and (Test-Path $d)) { Get-ChildItem $d -Recurse -File | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" } } else { "$d absent" }
+    }
+}
+$before = @(Get-RealProfile) -join "`n"
 
 function Reset-World($OnConsent = 'user', [string[]]$Scopes = @()) {
     if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
     foreach ($d in 'state', 'home', 'local') { [void](New-Item -ItemType Directory (Join-Path $tmp $d) -Force) }
     $env:ES_MOCK = Join-Path $tmp 'state'; $env:LOCALAPPDATA = Join-Path $tmp 'local'
-    $env:USERPROFILE = Join-Path $tmp 'home'; $env:HOME = $env:USERPROFILE
+    $env:ENTRA_SKILL_TEST_MGDIR = Join-Path $tmp 'home'
     foreach ($n in 'ES_MOCK_403', 'ES_MOCK_KQLERR', 'ES_MOCK_HANG', 'ENTRA_SKILL_SIGNIN_TIMEOUT') { [Environment]::SetEnvironmentVariable($n, $null) }
     @{ picker = 'alex@contoso.com'; scopes = $Scopes; tenantWide = @(); onConsent = $OnConsent } | ConvertTo-Json | Set-Content (Join-Path $env:ES_MOCK 'granted.json')
 }
 function Invoke-Tool([string]$Script, [string]$ToolArgs, [string]$InputText) {
-    $cmd = "`$ProgressPreference='SilentlyContinue'; . '$root/tests/mocks/rest.ps1'; & '$root/scripts/$Script' $ToolArgs; exit `$LASTEXITCODE"
-    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+    $f = Join-Path $tmp 'invoke.ps1'
+    Set-Content $f "`$ProgressPreference='SilentlyContinue'; . '$root/tests/mocks/rest.ps1'; & '$root/scripts/$Script' $ToolArgs; exit `$LASTEXITCODE"
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $o = $(if ($InputText) { $InputText | & $exe -NoProfile -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand $enc 2>&1 } else { & $exe -NoProfile -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand $enc 2>&1 }) } finally { $ErrorActionPreference = $eap }
+    try { $o = $(if ($InputText) { $InputText | & $exe -NoProfile -ExecutionPolicy Bypass -File $f 2>&1 } else { & $exe -NoProfile -ExecutionPolicy Bypass -File $f 2>&1 }) } finally { $ErrorActionPreference = $eap }
     $script:code = $LASTEXITCODE
     $script:out = (@($o | ForEach-Object { "$_" }) -join "`n")
 }
@@ -100,7 +107,10 @@ Compare-EsJson -Old '{"state":"enabled","g":["g1"]}' -New '{"state":"disabled","
     $env:ES_MOCK_KQLERR = '1'; Invoke-Tool Run.ps1 "-Kql 'bad'"; Assert 'kql error is one useful line' ($out -match 'NoSuchCol' -and ($out -split "`n").Count -le 2); $env:ES_MOCK_KQLERR = $null
     $env:ES_MOCK_403 = '1'; Invoke-Tool Run.ps1 "-Graph 'users'"; Assert '403 points to -Check' ($out -match 'Setup.ps1 -Check'); $env:ES_MOCK_403 = $null
     $env:ES_MOCK_HANG = '1'; $env:ENTRA_SKILL_SIGNIN_TIMEOUT = '3'; $t = Get-Date; Invoke-Tool Run.ps1 "-Graph 'users'"; Assert 'unexpected window: stops and explains instead of hanging' ($out -match 'SIGN-IN NEEDED' -and $code -eq 3 -and ((Get-Date) - $t).TotalSeconds -lt 30); $env:ES_MOCK_HANG = $null
-    Invoke-Tool Setup.ps1 '-SignOut'; Invoke-Tool Run.ps1 "-Graph 'users'"; Assert 'sign-out removes everything' ($out -match 'SETUP NEEDED' -and -not (Get-ChildItem (Join-Path $env:USERPROFILE '.mg') -File))
+    Invoke-Tool Setup.ps1 '-SignOut'; Invoke-Tool Run.ps1 "-Graph 'users'"; Assert 'sign-out removes everything' ($out -match 'SETUP NEEDED' -and -not (Get-ChildItem $env:ENTRA_SKILL_TEST_MGDIR -File))
+
+    'Isolation'
+    Assert 'your real sign-in and settings were not touched' ((@(Get-RealProfile) -join "`n") -eq $before)
 
     'Shareable'
     Invoke-Tool Test-Shareable.ps1 ''; Assert 'no tenant data in the folder' ($code -eq 0 -and $out -match 'Clean')

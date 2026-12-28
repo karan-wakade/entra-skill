@@ -7,7 +7,7 @@ $S = $env:ES_MOCK
 function Get-State { Get-Content "$S/granted.json" -Raw | ConvertFrom-Json }
 function Write-Window($t) { Add-Content "$S/windows.log" $t }
 function Get-RecordPath($hint) {
-    $d = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.mg'
+    $d = $env:ENTRA_SKILL_TEST_MGDIR; if (-not $d) { throw 'test folder not set - refusing to touch the real profile' }
     if (-not (Test-Path $d)) { [void](New-Item -ItemType Directory $d) }
     if (-not $hint) { return "$d/mg.authrecord.json" }
     $h = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($hint.Trim().ToLowerInvariant()))

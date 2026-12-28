@@ -47,6 +47,7 @@ function Save-EsConfig($Config) {
 function Get-EsAuthRecordPath([string]$Account) {
     # Same file names Graph PowerShell uses: shared record, or one per login hint (SHA-256 of the UPN).
     $dir = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.mg'
+    if ($env:ENTRA_SKILL_TEST_MGDIR) { $dir = $env:ENTRA_SKILL_TEST_MGDIR }   # offline tests only: keep away from the real profile
     if (-not $Account) { return (Join-Path $dir 'mg.authrecord.json') }
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $hex = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Account.Trim().ToLowerInvariant())) | ForEach-Object { $_.ToString('x2') }) }
