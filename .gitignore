@@ -1,0 +1,8 @@
+# Never commit settings, results or packages
+config.json
+*.zip
+*.csv
+*.xlsx
+*.log
+/out/
+/results/

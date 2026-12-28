@@ -1,0 +1,19 @@
+name: tests
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offline tests - Windows PowerShell 5.1
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Run-Tests.ps1
+      - name: Offline tests - PowerShell 7
+        shell: cmd
+        run: pwsh -NoProfile -File tests\Run-Tests.ps1
+      - name: Real Microsoft modules accept the commands used
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests\Test-RealModules.ps1
