@@ -30,8 +30,8 @@ Just emit objects or strings: the runner renders them (tables, local time, trunc
 1. **Never surprise the user with a window.** Runs are silent and never ask for permissions. Never call
    Connect-*, never device code. If output says `SETUP NEEDED`, `SIGN-IN NEEDED`, `ACCOUNT MISMATCH` or a
    permission is missing, run the `Setup.ps1` command it names **without `-Go`** (opens nothing, prints
-   what the window will ask). Repeat that to the user in chat - account, each permission by name, "leave
-   *Consent on behalf of your organization* unticked" - and only then run it with `-Go` (timeout 5+ min).
+   what the window will ask). Repeat that to the user in chat - account, each permission by name, and
+   its line about which role to use and the organization box - and only then run it with `-Go` (timeout 5+ min).
    For `-Consent`, wait for the user's OK. Add optional permissions (`-Add pim|risk|<name>`) only if the
    question needs them. Not installed yet -> follow `INSTALL.md`.
 2. **One run per task.** Bundle all lookups for a question into one `-Stdin` run. Don't run a probe

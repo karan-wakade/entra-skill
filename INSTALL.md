@@ -7,7 +7,7 @@ sign-in windows and answers the few questions marked **Ask**.
 ## Rules
 1. **Announce every window before it opens.** `-SignIn`, `-Consent` and `-Azure` open nothing without
    `-Go`; they print what the window will ask. In your chat message, repeat that to the user: which
-   account, every permission by name, and "leave *Consent on behalf of your organization* unticked".
+   account, every permission by name, and for `-Consent` the lines about roles and the organization box.
    Send that message, then run the same command with `-Go`. Never run `-Go` without it.
    For `-Consent`, wait for the user's OK first.
 2. Use a command timeout of at least 5 minutes for `-Go` steps. The user may need time.
@@ -64,6 +64,15 @@ Below, `Setup` means:
 All are delegated and read-only: they can't show more than the signed-in user is allowed to see.
 Microsoft marks all five as "admin consent required". That means the person clicking Accept needs a
 role that may approve them. It does **not** mean they must be approved for the whole tenant.
+
+**Which role to have active while approving**
+| Active role | What happens |
+|---|---|
+| Application Administrator or Cloud Application Administrator | **Use this.** Can approve these permissions; the window has no "Consent on behalf of your organization" box, so it applies to that account only |
+| Global Administrator or Privileged Role Administrator | the box can appear; ticking it approves for the whole tenant. Deactivate the role first, or leave the box unticked |
+| None of these | "Need admin approval", see below |
+
+Source: https://learn.microsoft.com/entra/identity-platform/application-consent-experience
 
 ## Need admin approval
 If the window says this, the account can't approve the permissions. Cancel. The user chooses:

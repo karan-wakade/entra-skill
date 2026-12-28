@@ -110,7 +110,7 @@ function Invoke-SignIn {
         Say 'WINDOW AHEAD - tell the user this before continuing:'
         Say "A Windows sign-in window for `"$appName`" (a Microsoft app) will open. $(if ($Account) { "It is for $Account." } else { 'Pick the account to use for Entra questions.' })"
         Say 'It only signs you in. If it asks for approval, that is for your own basic profile ("Sign you in and read your profile"), nothing else.'
-        Say 'If it asks for anything more, or shows "Consent on behalf of your organization", leave that box unticked and tell me what it says.'
+        Say 'If it asks for anything more, cancel and tell me what it says.'
         Say 'The window can open behind other windows - check the taskbar.'
         Say "NEXT: Setup.ps1 -SignIn$(if ($Account) { " -Account $Account" }) -Go"
         return
@@ -163,7 +163,8 @@ function Invoke-Consent {
         Say "A consent window for `"$appName`" will open for $($c.account). It asks for $($missing.Count) read-only permission(s):"
         $missing | ForEach-Object { Say (Format-Permission $_) }
         Say 'It may also list the basics: sign you in, read your profile, maintain access.'
-        Say 'IMPORTANT: leave "Consent on behalf of your organization" UNTICKED, so this is approved for your account only.'
+        Say 'Approve with Application Administrator or Cloud Application Administrator active, and NOT Global Administrator or Privileged Role Administrator. Then it can only be approved for your account.'
+        Say 'If you see a "Consent on behalf of your organization" box, a higher role is active: leave it UNTICKED, or cancel.'
         Say 'If it lists any other permission, cancel and tell me. If it says "Need admin approval", cancel: your account cannot approve these (see INSTALL.md).'
         Say 'The window can open behind other windows - check the taskbar.'
         Say "NEXT: Setup.ps1 -Consent$(if ($Add) { " -Add $Add" }) -Go"
