@@ -32,5 +32,23 @@ $o = Invoke-Tool "$root\scripts\Setup.ps1", '-Consent'; Assert 'Setup -Consent p
 $o = Invoke-Tool "$root\scripts\Setup.ps1", '-Azure'; Assert 'real Az: no saved sign-in is detected, no window' ($o -match 'WINDOW AHEAD')
 $o = Invoke-Tool "$root\scripts\Run.ps1", '-Graph', 'users'; Assert 'Run without saved Graph sign-in stops, no window' ($o -match 'SIGN-IN NEEDED')
 $o = Invoke-Tool "$root\scripts\Run.ps1", '-Kql', 'print 1'; $o; Assert 'Run without saved Azure sign-in stops, no window' ($o -match 'SIGN-IN NEEDED')
+if ($env:GITHUB_ACTIONS) {
+    # Real sign-in library, started without a visible window like the Claude app does.
+    function Start-Hidden([string]$ArgLine, [int]$Seconds) {
+        $si = New-Object Diagnostics.ProcessStartInfo (Get-Process -Id $PID).Path, "-NoProfile -ExecutionPolicy RemoteSigned $ArgLine"
+        $si.UseShellExecute = $false; $si.CreateNoWindow = $true; $si.RedirectStandardOutput = $true; $si.RedirectStandardError = $true
+        $p = [Diagnostics.Process]::Start($si); $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
+        $done = $p.WaitForExit($Seconds * 1000)
+        $kids = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" | Where-Object { $_.Name -match 'powershell|pwsh' })
+        if (-not $done) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null; [void]$p.WaitForExit(5000) }
+        [pscustomobject]@{ Waiting = -not $done; Kids = $kids.Count; Text = "$($o.Result) $($e.Result)" -replace '\s+', ' ' }
+    }
+    $r = Start-Hidden '-Command "Connect-MgGraph -Scopes User.Read -NoWelcome"' 60
+    "direct, no window: waiting=$($r.Waiting) $($r.Text)"
+    Assert 'reproduces the window handle error without the fix' ($r.Text -match 'window handle')
+    $r = Start-Hidden "-File `"$root\scripts\Setup.ps1`" -SignIn -Go" 60
+    "Setup -SignIn -Go, no window: waiting=$($r.Waiting) child consoles=$($r.Kids) $($r.Text)"
+    Assert 'Setup opens its own window and gets past that error' ($r.Text -notmatch 'window handle' -and ($r.Waiting -and $r.Kids -ge 1))
+}
 Remove-Item $env:LOCALAPPDATA -Recurse -Force -ErrorAction SilentlyContinue
 if ($bad) { "$bad failed"; exit 1 } else { 'all ok' }

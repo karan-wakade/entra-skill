@@ -29,10 +29,16 @@ function Reset-World($OnConsent = 'user', [string[]]$Scopes = @()) {
 function Invoke-Tool([string]$Script, [string]$ToolArgs, [string]$InputText) {
     $f = Join-Path $tmp 'invoke.ps1'
     Set-Content $f "`$ProgressPreference='SilentlyContinue'; . '$root/tests/mocks/rest.ps1'; & '$root/scripts/$Script' $ToolArgs; exit `$LASTEXITCODE"
-    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $o = $(if ($InputText) { $InputText | & $exe -NoProfile -ExecutionPolicy Bypass -File $f 2>&1 } else { & $exe -NoProfile -ExecutionPolicy Bypass -File $f 2>&1 }) } finally { $ErrorActionPreference = $eap }
-    $script:code = $LASTEXITCODE
-    $script:out = (@($o | ForEach-Object { "$_" }) -join "`n")
+    # Start it the way a desktop app does: no visible console window.
+    $si = New-Object Diagnostics.ProcessStartInfo $exe, "-NoProfile -ExecutionPolicy Bypass -File `"$f`""
+    $si.UseShellExecute = $false; $si.CreateNoWindow = $true
+    $si.RedirectStandardInput = $true; $si.RedirectStandardOutput = $true; $si.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($si)
+    $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
+    if ($InputText) { $b = [Text.Encoding]::ASCII.GetBytes($InputText); $p.StandardInput.BaseStream.Write($b, 0, $b.Length); $p.StandardInput.BaseStream.Flush() }
+    $p.StandardInput.Close(); $p.WaitForExit()
+    $script:code = $p.ExitCode
+    $script:out = (($o.Result + $e.Result) -replace "`r", '').Trim()
 }
 function Get-Windows { $f = Join-Path $env:ES_MOCK 'windows.log'; if (Test-Path $f) { @(Get-Content $f) } else { @() } }
 function Clear-Windows { $f = Join-Path $env:ES_MOCK 'windows.log'; if (Test-Path $f) { Remove-Item $f } }
@@ -107,6 +113,12 @@ Compare-EsJson -Old '{"state":"enabled","g":["g1"]}' -New '{"state":"disabled","
     $env:ES_MOCK_KQLERR = '1'; Invoke-Tool Run.ps1 "-Kql 'bad'"; Assert 'kql error is one useful line' ($out -match 'NoSuchCol' -and ($out -split "`n").Count -le 2); $env:ES_MOCK_KQLERR = $null
     $env:ES_MOCK_403 = '1'; Invoke-Tool Run.ps1 "-Graph 'users'"; Assert '403 points to -Check' ($out -match 'Setup.ps1 -Check'); $env:ES_MOCK_403 = $null
     $env:ES_MOCK_HANG = '1'; $env:ENTRA_SKILL_SIGNIN_TIMEOUT = '3'; $t = Get-Date; Invoke-Tool Run.ps1 "-Graph 'users'"; Assert 'unexpected window: stops and explains instead of hanging' ($out -match 'SIGN-IN NEEDED' -and $code -eq 3 -and ((Get-Date) - $t).TotalSeconds -lt 30); $env:ES_MOCK_HANG = $null
+    if ($env:OS -eq 'Windows_NT') {
+        Get-ChildItem $env:ENTRA_SKILL_TEST_MGDIR -File | Set-Content -Value '{"username":"alex@contoso.com"}'
+        $st = Get-Content (Join-Path $env:ES_MOCK 'granted.json') -Raw | ConvertFrom-Json; $keep = $st.scopes; $st.scopes = @(); $st | ConvertTo-Json | Set-Content (Join-Path $env:ES_MOCK 'granted.json')
+        Invoke-Tool Run.ps1 "-Graph 'users'"; Assert 'window needed but impossible: says SIGN-IN NEEDED' ($out -match 'SIGN-IN NEEDED' -and $out -notmatch 'window handle')
+        $st.scopes = $keep; $st | ConvertTo-Json | Set-Content (Join-Path $env:ES_MOCK 'granted.json')
+    }
     Invoke-Tool Setup.ps1 '-SignOut'; Invoke-Tool Run.ps1 "-Graph 'users'"; Assert 'sign-out removes everything' ($out -match 'SETUP NEEDED' -and -not (Get-ChildItem $env:ENTRA_SKILL_TEST_MGDIR -File))
 
     'Isolation'

@@ -23,7 +23,8 @@ param(
     [string]$Add,               # comma-separated: pim, risk, all, or read-only Graph permission names
     [string]$WorkspaceId,
     [string]$AdxClusterUri,
-    [string]$AdxDatabase
+    [string]$AdxDatabase,
+    [string]$InWindow            # internal: set when Setup reopens itself in its own window (result file)
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -32,8 +33,34 @@ $cfgFile = Join-Path (Join-Path $env:LOCALAPPDATA 'entra-skill') 'config.json'
 $minGraph = [version]'2.39.0'; $minAz = [version]'3.0.0'
 $appName = 'Microsoft Graph Command Line Tools'
 
-function Say([string]$Text) { Write-Host $Text }
+function Say([string]$Text) {
+    Write-Host $Text
+    if ($InWindow) { [IO.File]::AppendAllText($InWindow, "$Text`r`n") }
+}
 function Stop-Setup([string]$Text) { Say "ERROR: $Text"; exit 1 }
+function Open-OwnWindow([string]$Step) {
+    # Windows' sign-in needs a visible parent window. PowerShell started by the Claude app has none
+    # ("A window handle must be configured"), so redo this step in a new console and relay its output.
+    if ($env:OS -ne 'Windows_NT') { return }
+    if ($InWindow) {
+        try { $Host.UI.RawUI.WindowTitle = 'entra-skill setup' } catch { $null = $_ }
+        Write-Host "entra-skill: keep this window open. The Microsoft window opens on top of it.`n"
+        return
+    }
+    $file = [IO.Path]::GetTempFileName()
+    $a = @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', "`"$PSCommandPath`"", "-$Step", '-Go', '-InWindow', "`"$file`"")
+    if ($Account) { $a += @('-Account', "`"$Account`"") }
+    if ($Add) { $a += @('-Add', "`"$Add`"") }
+    try {
+        $p = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $a -WindowStyle Normal -PassThru
+        $null = $p.Handle   # keeps ExitCode readable
+        $p.WaitForExit()
+        Get-Content $file | ForEach-Object { Write-Host $_ }
+    }
+    finally { Remove-Item $file -Force -ErrorAction SilentlyContinue }
+    if ($p.ExitCode -notin 0, 1) { Say 'ERROR: the setup window was closed before it finished. Run Setup.ps1 -Check to see where things stand.'; exit 1 }
+    exit $p.ExitCode
+}
 function Get-Cfg { if (Test-Path $cfgFile) { Get-EsConfig } else { $null } }
 function Get-ModuleVersion([string]$Name) {
     (Get-Module -ListAvailable -Name $Name | Sort-Object Version -Descending | Select-Object -First 1).Version
@@ -105,16 +132,17 @@ function Show-Check {
 
 function Invoke-SignIn {
     Assert-GraphModule
-    if ($Account -and $Account -notmatch '^[^\s@'']+@[^\s@'']+$') { Stop-Setup '-Account must be a sign-in name like name@contoso.com.' }
+    if ($Account -and $Account -notmatch '^[^\s@''"]+@[^\s@''"]+$') { Stop-Setup '-Account must be a sign-in name like name@contoso.com.' }
     if (-not $Go) {
         Say 'WINDOW AHEAD - tell the user this before continuing:'
         Say "A Windows sign-in window for `"$appName`" (a Microsoft app) will open. $(if ($Account) { "It is for $Account." } else { 'Pick the account to use for Entra questions.' })"
         Say 'It only signs you in. If it asks for approval, that is for your own basic profile ("Sign you in and read your profile"), nothing else.'
         Say 'If it asks for anything more, cancel and tell me what it says.'
-        Say 'The window can open behind other windows - check the taskbar.'
+        Say 'A small PowerShell window opens first; the Microsoft window sits on top of it. Keep both open until it finishes. If you see neither, check the taskbar.'
         Say "NEXT: Setup.ps1 -SignIn$(if ($Account) { " -Account $Account" }) -Go"
         return
     }
+    Open-OwnWindow 'SignIn'
     # Graph PowerShell silently reuses its remembered account. Forget the pointer (not a password or
     # token) so the picker really appears and roles activated since then are picked up.
     foreach ($f in @((Get-EsAuthRecordPath ''), $(if ($Account) { Get-EsAuthRecordPath $Account }))) { if ($f -and (Test-Path $f)) { Remove-Item $f -Force } }
@@ -166,10 +194,11 @@ function Invoke-Consent {
         Say 'Approve with Application Administrator or Cloud Application Administrator active, and NOT Global Administrator or Privileged Role Administrator. Then it can only be approved for your account.'
         Say 'If you see a "Consent on behalf of your organization" box, a higher role is active: leave it UNTICKED, or cancel.'
         Say 'If it lists any other permission, cancel and tell me. If it says "Need admin approval", cancel: your account cannot approve these (see INSTALL.md).'
-        Say 'The window can open behind other windows - check the taskbar.'
+        Say 'A small PowerShell window opens first; the Microsoft window sits on top of it. Keep both open until it finishes. If you see neither, check the taskbar.'
         Say "NEXT: Setup.ps1 -Consent$(if ($Add) { " -Add $Add" }) -Go"
         return
     }
+    Open-OwnWindow 'Consent'
     try { Connect-MgGraph -Scopes $missing -TenantId $c.tenantId -LoginHint $c.account -ContextScope CurrentUser -NoWelcome -WarningAction SilentlyContinue | Out-Null }
     catch {
         $t = Get-EsErrorText $_
@@ -214,10 +243,11 @@ function Invoke-Azure {
         Say 'WINDOW AHEAD - tell the user this before continuing:'
         Say "A sign-in window for `"Microsoft Azure PowerShell`" (a Microsoft app) may open for $($c.account)."
         Say 'It is only a sign-in for reading Log Analytics. It should not ask to approve any permission; if it does, cancel and tell me what it lists.'
-        Say 'The window can open behind other windows - check the taskbar.'
+        Say 'A small PowerShell window opens first; the Microsoft window sits on top of it. Keep both open until it finishes. If you see neither, check the taskbar.'
         Say 'NEXT: Setup.ps1 -Azure -Go'
         return
     }
+    Open-OwnWindow 'Azure'
     $r = Invoke-AzChild "Connect-AzAccount -Tenant '$($c.tenantId)' -AccountId '$($c.account)' | Out-Null; [Console]::Out.Write('ESOK:' + (Get-AzContext).Account.Id)"
     if ($r -notmatch 'ESOK:(.*)$') { Stop-Setup "Azure sign-in did not complete: $($r -replace '^.*ESERR:', '')" }
     if ($Matches[1] -ne $c.account) { Stop-Setup "Azure signed in as $($Matches[1]), expected $($c.account). Run Setup.ps1 -Azure -Go again and pick the right account." }
@@ -285,11 +315,14 @@ function Invoke-SignOut {
     Say 'Signed out: saved account, Azure sign-in and settings removed from this machine. Approved permissions stay in Entra until revoked (myapps.microsoft.com or an admin).'
 }
 
-if ($SignOut) { Invoke-SignOut }
-elseif ($SignIn) { Invoke-SignIn }
-elseif ($Consent) { Invoke-Consent }
-elseif ($Azure) { Invoke-Azure }
-elseif ($Workspaces) { Show-Workspace }
-elseif ($WorkspaceId) { Set-Workspace }
-elseif ($AdxClusterUri -or $AdxDatabase) { Set-Adx }
-else { Show-Check }
+try {
+    if ($SignOut) { Invoke-SignOut }
+    elseif ($SignIn) { Invoke-SignIn }
+    elseif ($Consent) { Invoke-Consent }
+    elseif ($Azure) { Invoke-Azure }
+    elseif ($Workspaces) { Show-Workspace }
+    elseif ($WorkspaceId) { Set-Workspace }
+    elseif ($AdxClusterUri -or $AdxDatabase) { Set-Adx }
+    else { Show-Check }
+}
+catch { Stop-Setup (Get-EsErrorText $_) }

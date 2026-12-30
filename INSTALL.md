@@ -10,7 +10,8 @@ sign-in windows and answers the few questions marked **Ask**.
    account, every permission by name, and for `-Consent` the lines about roles and the organization box.
    Send that message, then run the same command with `-Go`. Never run `-Go` without it.
    For `-Consent`, wait for the user's OK first.
-2. Use a command timeout of at least 5 minutes for `-Go` steps. The user may need time.
+2. `-Go` steps open a small PowerShell window by themselves, with the Microsoft window on top. Run them as usual;
+   the result comes back to you. Use a command timeout of at least 5 minutes for `-Go` steps. The user may need time.
 3. **User consent only.** Never use `-Add` unless the user asks. Never grant or revoke anything
    tenant-wide, and never use device-code sign-in. If a window asks for something that wasn't
    announced, tell the user to cancel it.
@@ -89,7 +90,8 @@ You don't do this for them.
 | `running scripts is disabled` / not digitally signed | company policy blocks scripts; tell the user, don't bypass it |
 | `Unblock-File` needed (folder came from a zip) | `Get-ChildItem <folder> -Recurse -File \| Unblock-File` |
 | PowerShell Gallery unreachable | tell the user; they may need the company's package source |
-| No window appears | it is behind other windows: check the taskbar |
+| No window appears | a small PowerShell window titled "entra-skill setup" should open, with the Microsoft window on top: check the taskbar |
+| `A window handle must be configured` | old copy of the skill: `git pull`, then run the same step again. If it still happens, ask the user to run that one command in their own PowerShell window, then continue with `Setup -Check` |
 | Audit log test read: DENIED | needs Reports Reader, Security Reader or Global Reader; after PIM activation run `Setup -SignIn` again |
 | No workspaces visible | ask for the Workspace ID from the Azure portal; needs Log Analytics Reader |
 

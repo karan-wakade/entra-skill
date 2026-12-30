@@ -1,11 +1,16 @@
 # Offline stand-in. Models how the real SDK decides whether a window opens:
 #   no auth record for the account  -> sign-in window
 #   a requested scope isn't granted -> consent window
+#   on Windows, a window without a visible parent console -> "A window handle must be configured"
 # State lives in $env:ES_MOCK (granted.json, windows.log). Every "window" is logged with its exact scopes.
 $script:Ctx = $null
 $S = $env:ES_MOCK
 function Get-State { Get-Content "$S/granted.json" -Raw | ConvertFrom-Json }
-function Write-Window($t) { Add-Content "$S/windows.log" $t }
+if ($env:OS -eq 'Windows_NT') { Add-Type -Namespace EsMock -Name Win -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();' }
+function Write-Window($t) {
+    if ($env:OS -eq 'Windows_NT' -and [EsMock.Win]::GetConsoleWindow() -eq [IntPtr]::Zero) { throw 'InteractiveBrowserCredential authentication failed: A window handle must be configured. See https://aka.ms/msal-net-wam#parent-window-handles' }
+    Add-Content "$S/windows.log" $t
+}
 function Get-RecordPath($hint) {
     $d = $env:ENTRA_SKILL_TEST_MGDIR; if (-not $d) { throw 'test folder not set - refusing to touch the real profile' }
     if (-not (Test-Path $d)) { [void](New-Item -ItemType Directory $d) }

@@ -83,6 +83,11 @@ function Connect-EsGraph {
         $scopes = @($cfg.graphScopes | Where-Object { $_ }); if (-not $scopes) { $scopes = @('User.Read') }
         Connect-MgGraph -Scopes $scopes -TenantId $cfg.tenantId -LoginHint $cfg.account -ContextScope CurrentUser -NoWelcome -WarningAction SilentlyContinue | Out-Null
     }
+    catch {
+        # No visible window here, so Windows refuses to show one: the silent sign-in was not enough.
+        if ("$($_.Exception.Message)" -match 'window handle') { throw 'SIGN-IN NEEDED: the saved sign-in has expired. No new permissions are involved. Tell the user, then run Setup.ps1 -SignIn.' }
+        throw
+    }
     finally { $dog.Stop(); $dog.Dispose(); $rs.Dispose() }
     $ctx = Get-MgContext
     if (-not $ctx) { throw 'SIGN-IN NEEDED: Graph sign-in not available. Tell the user, then run Setup.ps1 -SignIn.' }
