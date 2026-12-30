@@ -30,7 +30,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Import-Module (Join-Path $PSScriptRoot 'EntraSkill.psm1') -Force -DisableNameChecking -WarningAction SilentlyContinue
 $cfgFile = Join-Path (Join-Path $env:LOCALAPPDATA 'entra-skill') 'config.json'
-$minGraph = [version]'2.39.0'; $minAz = [version]'3.0.0'
+$minGraph = (Get-EsMinVersion).Graph; $minAz = (Get-EsMinVersion).Az
 $appName = 'Microsoft Graph Command Line Tools'
 
 function Say([string]$Text) {

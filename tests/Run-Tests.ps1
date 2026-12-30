@@ -48,7 +48,7 @@ function Assert([string]$Name, $Ok) {
 function Complete-Setup { Invoke-Tool Setup.ps1 '-SignIn -Go'; Invoke-Tool Setup.ps1 '-Consent -Go'; Invoke-Tool Setup.ps1 '-Azure -Go'; Invoke-Tool Setup.ps1 '-WorkspaceId 00000000-0000-0000-0000-000000000000'; Clear-Windows }
 
 try {
-    $env:PSModulePath = (Join-Path $PSScriptRoot 'mocks') + [IO.Path]::PathSeparator + $(if ($PSVersionTable.PSEdition -eq 'Core') { Join-Path $PSHOME 'Modules' } else { "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules" })
+    $env:PSModulePath = (Join-Path $PSScriptRoot 'mocks-old') + [IO.Path]::PathSeparator + (Join-Path $PSScriptRoot 'mocks') + [IO.Path]::PathSeparator + $(if ($PSVersionTable.PSEdition -eq 'Core') { Join-Path $PSHOME 'Modules' } else { "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules" })
     "PowerShell $($PSVersionTable.PSVersion)"
 
     'Before setup'
@@ -89,6 +89,10 @@ try {
     'Runs after setup'
     Reset-World; Complete-Setup
     Invoke-Tool Run.ps1 '-Info'; Assert 'info' ($out -match 'law-identity' -and $out -match 'AuditLogs')
+    Assert 'info flags missing tables' ($out -match 'GAP: AADNonInteractiveUserSignInLogs is not in this workspace' -and $out -notmatch 'GAP: AuditLogs')
+    $cf = Join-Path $env:LOCALAPPDATA 'entra-skill/config.json'; $raw = Get-Content $cf -Raw
+    $j = $raw | ConvertFrom-Json; $j.tables[0].to = '2026-10-02 00:00'; $j | ConvertTo-Json -Depth 6 | Set-Content $cf
+    Invoke-Tool Run.ps1 '-Info'; Assert 'info flags a table that stopped receiving data' ($out -match 'GAP: AuditLogs has no data after 2026-10-02'); Set-Content $cf $raw
     Invoke-Tool Run.ps1 "-Graph 'users?`$select=displayName,when'"; Assert 'graph pages and renders a table' ($out -match 'displayName \| when' -and $out -match 'User 3')
     Invoke-Tool Run.ps1 "-Kql 'SigninLogs | summarize count() by ResultType'"; Assert 'kql table' ($out -match '53003 \| 3')
     Invoke-Tool Run.ps1 "-Kql 'one row'"; Assert 'kql single row' ($out -match 'user: pat@contoso.com' -and $out -match 'n: 7')

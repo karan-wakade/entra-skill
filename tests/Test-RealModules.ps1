@@ -46,6 +46,23 @@ if ($env:GITHUB_ACTIONS) {
     $r = Start-Hidden '-Command "Connect-MgGraph -Scopes User.Read -NoWelcome"' 60
     "direct, no window: waiting=$($r.Waiting) $($r.Text)"
     Assert 'reproduces the window handle error without the fix' ($r.Text -match 'window handle')
+    # Two copies of the Graph module, the older one first in the search path.
+    $old = Join-Path $env:LOCALAPPDATA 'oldmods'; [void](New-Item -ItemType Directory $old -Force); $path = $env:PSModulePath
+    Save-Module Microsoft.Graph.Authentication -RequiredVersion 2.30.0 -Path $old -Force
+    Install-Module Microsoft.Graph.Authentication -RequiredVersion 2.39.0 -Scope CurrentUser -Force -AllowClobber
+    $r = Start-Hidden '-Command "Import-Module Microsoft.Graph.Authentication -RequiredVersion 2.39.0; (Get-Command Connect-MgGraph).Parameters.ContainsKey(''LoginHint'')"' 60
+    Assert "minimum version 2.39.0 has -LoginHint ($($r.Text.Trim()))" ($r.Text -match 'True')
+    $env:PSModulePath = "$old;$path"
+    $r = Start-Hidden '-Command "Import-Module Microsoft.Graph.Authentication; (Get-Module Microsoft.Graph.Authentication).Version.ToString(); Connect-MgGraph -LoginHint a@contoso.com"' 60
+    "plain import with two copies: $($r.Text)"
+    Assert 'reproduces the LoginHint error with a plain import' ($r.Text -match 'LoginHint')
+    $env:ENTRA_SKILL_TEST_MGDIR = Join-Path $env:LOCALAPPDATA 'mg'; [void](New-Item -ItemType Directory $env:ENTRA_SKILL_TEST_MGDIR -Force)
+    Set-Content (Join-Path $env:ENTRA_SKILL_TEST_MGDIR 'mg.authrecord.json') '{"username":"alex@contoso.com"}'
+    $r = Start-Hidden "-File `"$root\scripts\Run.ps1`" -Graph users" 90
+    "Run.ps1 with two copies: $($r.Text)"
+    Assert 'Run.ps1 loads the right copy and gets as far as the sign-in' ($r.Text -match 'SIGN-IN NEEDED' -and $r.Text -notmatch 'LoginHint')
+    $env:ENTRA_SKILL_TEST_MGDIR = $null; $env:PSModulePath = $path
+
     $r = Start-Hidden "-File `"$root\scripts\Setup.ps1`" -SignIn -Go" 60
     "Setup -SignIn -Go, no window: waiting=$($r.Waiting) child consoles=$($r.Kids) $($r.Text)"
     Assert 'Setup opens its own window and gets past that error' ($r.Text -notmatch 'window handle' -and ($r.Waiting -and $r.Kids -ge 1))

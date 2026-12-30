@@ -38,7 +38,8 @@ Just emit objects or strings: the runner renders them (tables, local time, trunc
    per step; `-Info` only when you don't know which tables exist.
 3. **Pick the source:** current config/state/owners -> Graph. Any history, counts, "last used",
    "never used", > 30 days, non-interactive or SP sign-ins -> KQL. Stale/unused -> Graph list +
-   KQL activity (see `references/patterns.md`). Use Graph audit/sign-in endpoints only if no workspace.
+   KQL activity (see `references/patterns.md`). Use Graph audit/sign-in endpoints only if there is no
+   workspace or `-Info` shows a `GAP` for that table. Before any "unused"/"stale" answer, check `-Info` for gaps and name them.
 4. **Narrow at the source.** Graph: `-Filter`, `-Select` (always), sensible `-Max`. KQL: first line
    `where TimeGenerated > ago(Nd)`, then filters, then `project`/`summarize`, end with `take`/`top` <= 50.
    Never pull rows to filter or count in PowerShell.

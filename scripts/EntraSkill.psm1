@@ -19,6 +19,12 @@ $script:GraphOk  = $false
 $script:AzTokens = @{}
 $script:GraphAppId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'   # Microsoft Graph Command Line Tools (Microsoft first-party)
 
+# Oldest usable versions (2.39.0 added -LoginHint, Az.Accounts 3.0.0 signs in through WAM). Always import
+# with these: a plain Import-Module takes the first copy in PSModulePath, which can be an old one.
+$script:MinGraph = '2.39.0'
+$script:MinAz    = '3.0.0'
+function Get-EsMinVersion { [pscustomobject]@{ Graph = [version]$script:MinGraph; Az = [version]$script:MinAz } }
+
 # Every permission the skill knows about. Text = the name shown in Microsoft's consent window.
 $script:Permissions = @(
     [pscustomobject]@{ Scope = 'AuditLog.Read.All'; Set = 'core'; Text = 'Read audit log data'; Why = 'sign-in and audit logs, last sign-in dates' }
@@ -67,7 +73,7 @@ function Connect-EsGraph {
     if ($script:GraphOk) { return }
     $cfg = Get-EsConfig
     if (-not (Test-EsGraphSignIn $cfg.account)) { throw 'SIGN-IN NEEDED: no saved Graph sign-in. Tell the user, then run Setup.ps1 -SignIn.' }
-    Import-Module Microsoft.Graph.Authentication -ErrorAction Stop -WarningAction SilentlyContinue
+    Import-Module Microsoft.Graph.Authentication -MinimumVersion $script:MinGraph -ErrorAction Stop -WarningAction SilentlyContinue
 
     # Watchdog: a silent sign-in takes seconds. If it hangs, Windows is showing a window nobody was
     # told about - stop with a clear message instead of leaving the user guessing.
@@ -122,7 +128,7 @@ function Get-EsAzToken([string]$Resource) {
 `$ErrorActionPreference='Stop'; `$WarningPreference='SilentlyContinue'; `$ProgressPreference='SilentlyContinue'
 `$env:SuppressAzurePowerShellBreakingChangeWarnings='true'
 try {
-  Import-Module Az.Accounts -WarningAction SilentlyContinue
+  Import-Module Az.Accounts -MinimumVersion $script:MinAz -WarningAction SilentlyContinue
   if (-not (Get-AzContext)) { [Console]::Out.Write('ESERR:no saved Azure sign-in'); exit 2 }
   `$t = Get-AzAccessToken -ResourceUrl '$res' -TenantId '$tid' -WarningAction SilentlyContinue
   `$s = `$t.Token
@@ -434,10 +440,18 @@ function Show-EsInfo {
     if ($c.workspaceId) {
         "Log Analytics: $($c.workspaceName) ($($c.workspaceId))"
         if ($c.tables) { 'Tables (data from -> to, GB in window):'; @($c.tables) | Out-EsTable -Property name, from, to, gb -Max 40 }
+        # Gaps lead to wrong "never used" answers, so spell them out.
+        $newest = (@($c.tables) | ForEach-Object { $_.to } | Sort-Object | Select-Object -Last 1)
+        foreach ($t in @($c.tables)) {
+            if ($newest -and $t.to -and ([datetime]$newest - [datetime]$t.to).TotalDays -gt 2) { "GAP: $($t.name) has no data after $($t.to) - don't conclude anything is unused from it." }
+        }
+        foreach ($n in 'SigninLogs', 'AADNonInteractiveUserSignInLogs', 'AADServicePrincipalSignInLogs', 'AuditLogs') {
+            if (@($c.tables | ForEach-Object { $_.name }) -notcontains $n) { "GAP: $n is not in this workspace$(if ($n -eq 'AuditLogs') { ' - use Graph auditLogs/directoryAudits (about 30 days)' })." }
+        }
     } else { 'Log Analytics: not configured' }
     if ($c.adx -and $c.adx.clusterUri) { "ADX: $($c.adx.clusterUri) / $($c.adx.database)" } else { 'ADX: not configured' }
 }
 
-Export-ModuleMember -Function Get-EsConfig, Save-EsConfig, Get-EsPermission, Test-EsGraphSignIn, Get-EsAuthRecordPath,
+Export-ModuleMember -Function Get-EsMinVersion, Get-EsConfig, Save-EsConfig, Get-EsPermission, Test-EsGraphSignIn, Get-EsAuthRecordPath,
     Get-EsConsentGrant, Get-EsErrorText, Invoke-EsGraph, Invoke-EsGraphBatch, Resolve-EsName, Invoke-EsKql,
     ConvertTo-EsLocal, Get-EsValue, Format-EsValue, Out-EsTable, Get-EsCounts, Compare-EsJson, Show-EsInfo
