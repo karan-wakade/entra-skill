@@ -43,6 +43,7 @@ try {
     elseif ($Graph) { Invoke-EsGraph -Path $Graph *>&1 | ForEach-Object { $items.Add($_) } }
     elseif ($Script -or $Stdin) {
         $code = $(if ($Stdin) { [Console]::In.ReadToEnd() } else { Get-Content -Path $Script -Raw })
+        $code = "$code" -replace '^[^\x00-\x7F]{1,3}', ''   # byte-order mark some Windows programs put before piped text
         Assert-ReadOnlyCode $code
         & ([scriptblock]::Create($code)) *>&1 | ForEach-Object { $items.Add($_) }
     }
