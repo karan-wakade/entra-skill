@@ -440,13 +440,18 @@ function Show-EsInfo {
     if ($c.workspaceId) {
         "Log Analytics: $($c.workspaceName) ($($c.workspaceId))"
         if ($c.tables) { 'Tables (data from -> to, GB in window):'; @($c.tables) | Out-EsTable -Property name, from, to, gb -Max 40 }
-        # Gaps lead to wrong "never used" answers, so spell them out.
-        $newest = (@($c.tables) | ForEach-Object { $_.to } | Sort-Object | Select-Object -Last 1)
-        foreach ($t in @($c.tables)) {
-            if ($newest -and $t.to -and ([datetime]$newest - [datetime]$t.to).TotalDays -gt 2) { "GAP: $($t.name) has no data after $($t.to) - don't conclude anything is unused from it." }
+        # Gaps lead to wrong "never used" answers, so spell them out with the way around them.
+        $instead = [ordered]@{
+            SigninLogs                      = 'Graph auditLogs/signIns (30 days)'
+            AADNonInteractiveUserSignInLogs = 'Graph signInActivity for last use; beta auditLogs/signIns for one user or app (30 days)'
+            AADServicePrincipalSignInLogs   = 'Graph beta reports/servicePrincipalSignInActivities for last use'
+            AuditLogs                       = 'Graph auditLogs/directoryAudits (30 days)'
         }
-        foreach ($n in 'SigninLogs', 'AADNonInteractiveUserSignInLogs', 'AADServicePrincipalSignInLogs', 'AuditLogs') {
-            if (@($c.tables | ForEach-Object { $_.name }) -notcontains $n) { "GAP: $n is not in this workspace$(if ($n -eq 'AuditLogs') { ' - use Graph auditLogs/directoryAudits (about 30 days)' })." }
+        $newest = (@($c.tables) | ForEach-Object { $_.to } | Sort-Object | Select-Object -Last 1)
+        foreach ($n in $instead.Keys) {
+            $t = @($c.tables | Where-Object { $_.name -eq $n }) | Select-Object -First 1
+            if (-not $t) { "GAP: $n is not in this workspace -> $($instead[$n])" }
+            elseif ($newest -and $t.to -and ([datetime]$newest - [datetime]$t.to).TotalDays -gt 2) { "GAP: $n has no data after $($t.to) -> $($instead[$n])" }
         }
     } else { 'Log Analytics: not configured' }
     if ($c.adx -and $c.adx.clusterUri) { "ADX: $($c.adx.clusterUri) / $($c.adx.database)" } else { 'ADX: not configured' }

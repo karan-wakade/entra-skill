@@ -1,7 +1,7 @@
 # KQL reference (read when querying Log Analytics / ADX)
 
 `Run.ps1 -Info` lists which tables exist and their data range - don't guess, don't `getschema` unless a
-column is truly unknown. Same KQL works on ADX if the tables were exported there (names may differ: check -Info).
+column is truly unknown. Never query a table it marks as `GAP`; use the Graph alternative it names. Same KQL works on ADX if the tables were exported there (names may differ: check -Info).
 
 ## Tables and the columns that matter
 | Table | Key columns |
@@ -21,8 +21,10 @@ column is truly unknown. Same KQL works on ADX if the tables were exported there
 - Case-insensitive compare: `=~`, `in~`, `has` (term) beats `contains` (substring).
 - Extract dynamic fields in the query and project scalars: `tostring(LocationDetails.city)`,
   `tostring(DeviceDetail.isCompliant)`, `mv-expand p=ConditionalAccessPolicies | where p.result == "failure"`.
-- "Last used" / "never used": union both user sign-in tables (+ SP table for apps):
-  `union SigninLogs, AADNonInteractiveUserSignInLogs | where ... | summarize last=max(TimeGenerated) by ...`.
+- "Last used" / "never used" for users and apps: use the Graph activity properties (`references/graph.md`), not
+  logs. For anything else, union the sign-in tables that exist: `union isfuzzy=true SigninLogs,
+  AADNonInteractiveUserSignInLogs | where ...`. With only `SigninLogs` you see interactive sign-ins and miss
+  background use (Outlook, Teams, token refresh, scripts).
 - Audit by target object: `AuditLogs | mv-expand t=TargetResources | where tostring(t.id) == "<objectId>"`
   (faster pre-filter: `| where TargetResources has "<objectId>"` before mv-expand).
 - Inject Graph results as a literal: `let ids = dynamic(["id1","id2"]);` then `where AppId in (ids)`

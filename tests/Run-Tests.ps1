@@ -89,7 +89,7 @@ try {
     'Runs after setup'
     Reset-World; Complete-Setup
     Invoke-Tool Run.ps1 '-Info'; Assert 'info' ($out -match 'law-identity' -and $out -match 'AuditLogs')
-    Assert 'info flags missing tables' ($out -match 'GAP: AADNonInteractiveUserSignInLogs is not in this workspace' -and $out -notmatch 'GAP: AuditLogs')
+    Assert 'info flags missing tables with the Graph alternative' ($out -match 'GAP: AADNonInteractiveUserSignInLogs is not in this workspace -> Graph signInActivity' -and $out -notmatch 'GAP: AuditLogs')
     $cf = Join-Path $env:LOCALAPPDATA 'entra-skill/config.json'; $raw = Get-Content $cf -Raw
     $j = $raw | ConvertFrom-Json; $j.tables[0].to = '2026-10-02 00:00'; $j | ConvertTo-Json -Depth 6 | Set-Content $cf
     Invoke-Tool Run.ps1 '-Info'; Assert 'info flags a table that stopped receiving data' ($out -match 'GAP: AuditLogs has no data after 2026-10-02'); Set-Content $cf $raw

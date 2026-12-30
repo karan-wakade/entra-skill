@@ -18,8 +18,7 @@ Always `-Select` the fields you need.
 | Org / domains | `organization`, `domains` |
 
 ## Objects
-- Users: `users` - `-Filter "userPrincipalName eq 'x'"`; last sign-in: `-Select signInActivity` (all-time,
-  cheap; filter `signInActivity/lastSignInDateTime le 2026-01-01T00:00:00Z` needs `-Advanced`).
+- Users: `users` - `-Filter "userPrincipalName eq 'x'"`.
 - Deleted users/apps: `directory/deletedItems/microsoft.graph.user` (or `.application`, `.servicePrincipal`).
 - Manager: `users/{id}/manager`. Groups: `groups`, members `groups/{id}/transitiveMembers`.
 - Apps: `applications` (`-Filter "displayName eq 'x'"` or `appId eq`), owners `applications/{id}/owners`,
@@ -30,12 +29,29 @@ Always `-Select` the fields you need.
   PIM eligible `roleManagement/directory/roleEligibilitySchedules`, active schedules `.../roleAssignmentSchedules`.
 - Risky users: `identityProtection/riskyUsers` (`riskState eq 'atRisk'`).
 
-## Logs via Graph (fallback when no workspace; ~30-day retention)
+## Last used (best source for stale/unused - not limited to 30 or 90 days)
+- **Users:** `users`, `-Select displayName,userPrincipalName,accountEnabled,createdDateTime,signInActivity`:
+  - `lastSuccessfulSignInDateTime` - real use, interactive or background. Best field, but only since 2023-12-01.
+  - `lastSignInDateTime` (interactive) and `lastNonInteractiveSignInDateTime` (background) go back to 2020,
+    but count failed attempts too.
+  - Find stale: `-Filter "signInActivity/lastSignInDateTime le 2026-01-01T00:00:00Z" -Advanced`, then check the
+    other two fields. Accounts that never signed in have no `signInActivity` and don't match the filter.
+- **Apps:** `/beta/reports/servicePrincipalSignInActivities`, `-Filter "appId eq '<appId>'"` or `-Top` to list.
+  `lastSignInActivity` overall; `delegatedClientSignInActivity` = users signing in through the app;
+  `applicationAuthenticationClientSignInActivity` = the app signing in as itself;
+  the two `...ResourceSignInActivity` fields = others calling it as an API. Beta: may change.
+- Neither says **who** used an app or from **where**. For that use the logs.
+
+## Logs via Graph (when the workspace lacks the table; 30 days with P1/P2)
 - `auditLogs/directoryAudits`: filter `activityDateTime ge <UTC>`, `category eq`, `loggedByService eq`,
   `activityDisplayName eq|startswith`, `targetResources/any(t:t/id eq '<id>')`, `correlationId eq`.
   initiatedBy filters are unreliable - if 400, filter by date+category and narrow in code.
 - `auditLogs/signIns` (v1.0 = interactive only): `createdDateTime ge`, `userPrincipalName eq` (lowercase),
-  `appId eq`, `correlationId eq`. Non-interactive: `/beta/` with `signInEventTypes/any(t: t eq 'nonInteractiveUser')`.
+  `appId eq`, `correlationId eq`.
+- Background sign-ins: `/beta/auditLogs/signIns`, `-Filter "createdDateTime ge <UTC> and userPrincipalName eq
+  '<upn>' and signInEventTypes/any(t: t eq 'nonInteractiveUser')"`. **Always** filter to one user or app and
+  start with 1 day: tenant-wide this is far too much data to pull through Graph.
+- Nothing older than 30 days exists here. If the question needs more, say so.
 
 ## Gotchas
 - Advanced queries (`ne`, `not`, `endsWith`, `$count`, `$search`, filters on signInActivity) need `-Advanced`.
